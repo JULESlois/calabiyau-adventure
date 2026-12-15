@@ -1,3 +1,4 @@
+import { loadArt } from './render/stratos/art';
 import { AudioSys } from './Audio';
 import { DT, VIEW_H, VIEW_W } from './constants';
 import { Input } from './Input';
@@ -31,6 +32,9 @@ export class Engine {
   settings: GameSettings = loadSettings();
   state: GameState | null = null;
 
+  onTitleChange?: (active: boolean) => void;
+  private tour: { room: string; col: number } | null = null;
+  get touring(): boolean { return Boolean(this.tour); }
   private raf = 0;
   private last = 0;
   private acc = 0;
@@ -43,6 +47,7 @@ export class Engine {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     this.ctx = ctx;
+    void loadArt();
     this.ctx.imageSmoothingEnabled = false;
     this.audio.applyVolumePrefs(this.settings.musicVol, this.settings.sfxVol, this.settings.muted);
     this.input.onAnyKey = () => this.audio.unlock();
@@ -63,12 +68,32 @@ export class Engine {
   }
 
   newGame(): void {
+    this.tour = null;
     clearWorldSave();
     this.world = new WorldState();
     this.startRoom(START_ROOM, { kind: 'start' });
   }
 
+  startTour(room: string, col: number): void {
+    this.tour = { room, col };
+    this.world = new WorldState();
+    this.world.activatedBeacons.clear();
+    this.world.flags.add('tutorial:start');
+    this.world.flags.add('story:opening');
+    if (ROOMS[room].zone !== 'arc' && ROOMS[room].zone !== 'coast') {
+      for (const a of ['paper', 'cling', 'djump', 'dash', 'kanami'] as const) this.world.grant(a);
+    }
+    this.tourLanding();
+  }
+
+  private tourLanding() {
+    if (!this.tour) return;
+    const {room, col} = this.tour;
+    this.startRoom(room, {kind:'door', fromRoom:room, fromSide:'right', ex:col, ey:13});
+  }
+
   continueGame(): void {
+    this.tour = null;
     const d = loadWorldSave();
     this.world = d ? WorldState.deserialize(d) : new WorldState();
     this.world.hp = this.world.hpMax;
@@ -79,6 +104,7 @@ export class Engine {
   respawnAtBench(): void {
     this.world.hp = this.world.hpMax;
     this.world.energy = this.world.energyMax;
+    if (this.tour && this.world.benchRoom === START_ROOM && !this.world.activatedBeacons.has(START_ROOM)) return this.tourLanding();
     this.startRoom(this.world.benchRoom, { kind: 'bench' });
   }
 
@@ -154,6 +180,7 @@ export class Engine {
 
   showTitle(): void {
     this.audio.setMusicState({ intensity: 0, ducked: false });
+    this.onTitleChange?.(true);
     this.state = new TitleState(this);
     this.state.enter();
   }
@@ -164,6 +191,7 @@ export class Engine {
       console.error(`未知房间: ${roomId}`);
       return;
     }
+    this.onTitleChange?.(false);
     const previous = entry.kind === 'door' && this.state instanceof PlayState ? this.state : null;
     // 先取再加:进入后才知道这是不是第一次到访,用来决定要不要报房间名。
     const firstVisit = !this.world.visited.has(roomId);
@@ -214,7 +242,7 @@ export class Engine {
   }
 
   persistWorld(): void {
-    storeWorldSave(this.world.serialize());
+    if (!this.tour) storeWorldSave(this.world.serialize());
   }
 
   /** 设置菜单改动后统一走这里:应用 + 落盘。 */
@@ -246,6 +274,7 @@ export class Engine {
     if (steps === 6) this.acc = 0;
 
     const ctx = this.ctx;
+    ctx.setTransform(ctx.canvas.width / VIEW_W, 0, 0, ctx.canvas.height / VIEW_H, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, VIEW_W, VIEW_H);
     this.state?.render(ctx);

@@ -176,12 +176,16 @@ export function drawHUD(
   ctx.fillText('L', sx, sy + 10);
   ctx.textAlign = 'left';
 
-  // ---- 弦晶计数 ----
+  // Dark backing keeps the counts readable when facing a bright sky.
+  ctx.fillStyle = 'rgba(8, 14, 29, .75)';
+  ctx.fillRect(VIEW_W - 61, 5, 51, 30);
+  ctx.fillStyle = '#caa06c';
+  ctx.fillRect(VIEW_W - 61, 5, 1, 30);
   ctx.font = '8px monospace';
   ctx.fillStyle = '#e878c0';
-  ctx.fillText('◆', VIEW_W - 56, 9);
+  ctx.fillText('◆', VIEW_W - 56, 8);
   ctx.fillStyle = GOLD_TXT;
-  ctx.fillText(`${crystals}/${totalCrystals}`, VIEW_W - 46, 9);
+  ctx.fillText(`${crystals}/${totalCrystals}`, VIEW_W - 46, 8);
   // 距离下一次共鸣还差几枚 —— 没有这行,17/76 这个数字对玩家毫无意义。
   const next = CRYSTAL_MILESTONES.find((m) => crystals < m.count);
   ctx.font = '7px monospace';
@@ -191,21 +195,21 @@ export function drawHUD(
     const span = Math.max(1, next.count - from);
     const filled = Math.round(((crystals - from) / span) * 12);
     ctx.fillStyle = '#3a2a3e';
-    ctx.fillRect(VIEW_W - 56, 12, 24, 2);
+    ctx.fillRect(VIEW_W - 56, 18, 24, 2);
     ctx.fillStyle = '#e878c0';
-    ctx.fillRect(VIEW_W - 56, 12, Math.max(0, filled * 2), 2);
-    ctx.fillStyle = '#8a7a98';
-    ctx.fillText(`+${next.count - crystals}`, VIEW_W - 30, 14);
+    ctx.fillRect(VIEW_W - 56, 18, Math.max(0, filled * 2), 2);
+    ctx.fillStyle = '#e0c3f2';
+    ctx.fillText(`+${next.count - crystals}`, VIEW_W - 30, 16);
   } else {
     ctx.fillStyle = '#7a6a8e';
-    ctx.fillText('共鸣全开', VIEW_W - 56, 14);
+    ctx.fillText('共鸣全开', VIEW_W - 56, 16);
   }
   // 晶尘
   ctx.fillStyle = '#ffe9a8';
-  ctx.fillText(`✦ ${world.dust}`, VIEW_W - 56, 20);
+  ctx.fillText(`✦ ${world.dust}`, VIEW_W - 56, 25);
   if (muted) {
     ctx.fillStyle = '#6a6080';
-    ctx.fillText('♪×', VIEW_W - 26, 31);
+    ctx.fillText('♪×', VIEW_W - 26, 25);
   }
 
   // ---- Boss 血条 ----

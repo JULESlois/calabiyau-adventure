@@ -90,6 +90,15 @@ export function actionLabel(action: Action, device: InputDevice): string {
 export class Input {
   private keyboardHeld = new Set<Action>();
   private gamepadHeld = new Set<Action>();
+  private pointers = new Map<number, readonly Action[]>();
+  touch(id: number, actions?: readonly Action[]): void {
+    this.pointers.delete(id);
+    if (!actions) return;
+    this.device = 'keyboard';
+    for (const action of actions) if (!this.down(action)) this.pressedNow.add(action);
+    this.pointers.set(id,actions);
+  }
+
   private pressedNow = new Set<Action>();
   /**
    * 提示文字长期只写键盘键位,手柄玩家被要求去按面前不存在的键。
@@ -120,19 +129,23 @@ export class Input {
     for (const a of actions) this.keyboardHeld.delete(a);
   };
 
-  private pointerdown = () => {
-    if (this.onAnyKey) this.onAnyKey();
+  private pointerdown = (e: PointerEvent) => {
+    // A touchscreen grants transient activation at the end of the tap.
+    if(e.type==='pointerup')this.pointers.delete(e.pointerId);
+    if ((e.pointerType === 'touch') === (e.type === 'pointerup')) this.onAnyKey?.();
   };
 
   private blur = () => {
     this.keyboardHeld.clear();
     this.gamepadHeld.clear();
+    this.pointers.clear();
   };
 
   attach(): void {
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
     window.addEventListener('pointerdown', this.pointerdown);
+    window.addEventListener('pointerup', this.pointerdown);
     window.addEventListener('blur', this.blur);
   }
 
@@ -140,6 +153,7 @@ export class Input {
     window.removeEventListener('keydown', this.keydown);
     window.removeEventListener('keyup', this.keyup);
     window.removeEventListener('pointerdown', this.pointerdown);
+    window.removeEventListener('pointerup', this.pointerdown);
     window.removeEventListener('blur', this.blur);
   }
 
@@ -193,7 +207,9 @@ export class Input {
   }
 
   down(a: Action): boolean {
-    return this.keyboardHeld.has(a) || this.gamepadHeld.has(a);
+    if (this.keyboardHeld.has(a) || this.gamepadHeld.has(a)) return true;
+    for (const actions of this.pointers.values()) if (actions.includes(a)) return true;
+    return false;
   }
 
   pressed(a: Action): boolean {

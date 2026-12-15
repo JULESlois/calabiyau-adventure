@@ -14,7 +14,7 @@ import type { LevelTheme } from '../levels/levels';
 
 /** 地形材质。新增区域时在 LevelTheme.tileStyle 指定其一。 */
 export type TileStyle =
-  | 'masonry' | 'wetblock' | 'panel' | 'ashlar' | 'cloudstone' | 'plate' | 'boardwalk';
+  | 'masonry' | 'wetblock' | 'panel' | 'ashlar' | 'cloudstone' | 'plate' | 'boardwalk' | 'alloy';
 
 export interface SolidTileCtx {
   theme: LevelTheme;
@@ -61,6 +61,13 @@ export function drawSolidTile(
     case 'ashlar': ashlar(ctx, x, y, s); break;
     case 'cloudstone': cloudstone(ctx, x, y, s); break;
     case 'plate': plate(ctx, x, y, s); break;
+    case 'alloy':
+      ctx.fillStyle = t.tileDark;
+      ctx.fillRect(x, y + 9, 16, 1); ctx.fillRect(x + 7, y + 10, 1, 6);
+      ctx.fillStyle = t.accent;
+      if (s.h % 3) ctx.fillRect(x + 5, y + 6, 6, 1);
+      if (!s.up) { ctx.fillStyle = t.tileEdge; ctx.fillRect(x, y, 16, 2); }
+      break;
     case 'boardwalk': boardwalk(ctx, x, y, s); break;
   }
 

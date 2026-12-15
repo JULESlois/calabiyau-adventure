@@ -17,12 +17,13 @@
 //   M  横向移动平台  N  纵向移动平台  U  飘飞上升气流  B  Boss
 //   >/< 沉潮压力喷流  I  极性终端  O  圣堂共鸣器  K/k 右/左传送带
 
+import { ARC_START, ARC_END, buildArc, ARC, SHRINE_PILLARS, LAB_CANOPY, WIND_HUB } from './arc';
 import type { LevelTheme } from '../levels/levels';
 import { MAX_HP, MAX_STRING } from '../constants';
 import type { MusicCue } from '../music';
 
 export type Ability = 'paper' | 'cling' | 'djump' | 'dash' | 'flash' | 'skystep' | 'kinetic' | 'kanami';
-export type ZoneId = 'coast' | 'tide' | 'lab' | 'choir' | 'sky' | 'hangar' | 'haven';
+export type ZoneId = 'coast' | 'tide' | 'lab' | 'choir' | 'sky' | 'hangar' | 'haven' | 'arc';
 export type ExitSide = 'left' | 'right' | 'down';
 
 export interface ZoneDef {
@@ -97,6 +98,17 @@ export interface RoomDef {
 // ---------------- 场景定义 ----------------
 
 export const ZONES: Record<ZoneId, ZoneDef> = {
+  arc: {
+    id: 'arc', name: '天穹环线', song: 'arc',
+    subtitle: '沿着主弦桥，穿过云海上的环形枢纽。',
+    theme: {
+      tileStyle: 'alloy',
+      atmosphere: { fogDensity: 0.38, fogBand: 22, drift: { kind: 'glint', count: 17, size: 1, speed: -6, sway: 12 }, rays: 'warm' },
+      skyTop: '#19345a', skyBottom: '#f6cf9b', far: '#64829a', mid: '#45647e',
+      near: '#102235', tileBase: '#475e76', tileEdge: '#fff2ce', tileDark: '#122038',
+      accent: '#ffc773', fog: 'rgba(182,211,228,.12)', ember: '#ffede2', ambient: 'rgba(128,200,255,.03)',
+    },
+  },
   coast: {
     id: 'coast',
     name: '海滨长廊',
@@ -252,11 +264,13 @@ const R: RoomDef[] = [];
   rect(g, 12, 12, 25, 28, '='); // 台阶
   rect(g, 10, 10, 30, 33, '='); // 观景台
   set(g, 9, 31, '*');
+  rect(g, 8, 8, 35, 49, '='); // 走上层去环门，下层仍是原路。
   R.push({
     id: 'coast_start', zone: 'coast', name: '海滨 · 灯塔下', rows: rows(g),
     mapX: 2, mapY: 2,
     exits: [
       { side: 'left', from: 11, to: 13, target: 'pass_coast_lab_upper', ex: 46, ey: 13, needs: ['paper'] },
+      { side: 'right', from: 5, to: 7, target: ARC_START, ex: 3, ey: 13 },
       { side: 'right', from: 11, to: 13, target: 'coast_walk', ex: 3, ey: 13 },
     ],
   });
@@ -266,6 +280,9 @@ const R: RoomDef[] = [];
   // 长廊:巡逻机器人;地板中部有弦膜舱口,坠入沉潮地窟(需弦化)。
   const g = grid(64, 17);
   rect(g, 14, 16, 0, 63, '#');
+  rect(g, 8, 8, 0, 8, '=');
+  rect(g, 10, 10, 9, 12, '=');
+  rect(g, 12, 12, 13, 16, '=');
   rect(g, 14, 16, 30, 32, '%'); // 地板弦膜舱口
   rect(g, 12, 12, 20, 23, '=');
   set(g, 11, 21, '*');
@@ -286,6 +303,7 @@ const R: RoomDef[] = [];
     id: 'coast_walk', zone: 'coast', name: '海滨 · 长廊', rows: rows(g),
     mapX: 3, mapY: 2,
     exits: [
+      { side: 'left', from: 5, to: 7, target: ARC_END, ex: ARC[ARC.length - 1].width - 4, ey: 13 },
       { side: 'left', from: 11, to: 13, target: 'coast_start', ex: 46, ey: 13 },
       { side: 'right', from: 11, to: 13, target: 'coast_cliff', ex: 3, ey: 13 },
       { side: 'down', from: 30, to: 32, target: 'pass_coast_tide_drop', ex: 4, ey: 4, needs: ['paper'] },
@@ -328,8 +346,7 @@ const R: RoomDef[] = [];
   const g = grid(40, 17);
   rect(g, 14, 16, 0, 39, '#');
   // 祭坛立柱装饰
-  rect(g, 12, 13, 17, 17, '#');
-  rect(g, 12, 13, 23, 23, '#');
+  for (const [l, r, row] of SHRINE_PILLARS) rect(g, row, 13, l, r - 1, '#');
   set(g, 13, 20, 'F');
   set(g, 13, 29, 'T');
   // 弦膜密龛
@@ -852,7 +869,7 @@ const R: RoomDef[] = [];
   rect(g, 8, 13, 18, 18, '#');
   rect(g, 8, 13, 39, 39, '&');
   rect(g, 10, 10, 7, 15, '=');
-  rect(g, 8, 8, 23, 34, '=');
+  rect(g, LAB_CANOPY[2], LAB_CANOPY[2], LAB_CANOPY[0], LAB_CANOPY[1]-1, '=');
   rect(g, 10, 10, 43, 51, '=');
   rect(g, 4, 4, 33, 37, 'H'); // 弦镜谜题的奖励路径:接收器点亮后显形
   set(g, 3, 35, '*');
@@ -1349,7 +1366,7 @@ const R: RoomDef[] = [];
   set(g, 13, 17, 'U');
   set(g, 13, 43, 'U');
   rect(g, 8, 8, 14, 20, '=');
-  rect(g, 6, 6, 27, 33, '=');
+  rect(g, WIND_HUB[2], WIND_HUB[2], WIND_HUB[0], WIND_HUB[1]-1, '=');
   rect(g, 8, 8, 41, 47, '=');
   set(g, 5, 30, '*');
   set(g, 13, 27, '2');
@@ -1920,6 +1937,10 @@ const R: RoomDef[] = [];
     ],
   });
 }
+
+// Leave room for a continuous strip above the beach on the atlas.
+for (const r of R) if (r.mapX <= 6 && r.mapY <= 1) r.mapY--;
+R.push(...buildArc());
 
 // ---------------- 导出 ----------------
 

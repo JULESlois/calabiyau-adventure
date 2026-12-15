@@ -1,332 +1,192 @@
-import { VIEW_H, VIEW_W } from '../constants';
 import { drawChar, type CharPose } from '../render/sprites';
-import { makeRng } from '../utils';
 import type { Engine, GameState } from '../Engine';
+import { type C, arc, flag, glow, gradient, light, line, part, poly, rect, sin } from '../render/stratos/art';
+import { viewOf } from '../render/stratos/view';
+import { backdrop } from '../render/stratos/scene';
+import { ROOMS, ZONES } from '../world/world';
 
-interface Ash {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  ph: number;
-}
+const SERIF = '"Noto Serif CJK SC","Songti SC",SimSun,serif';
+const SANS = '"Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+type Menu = 'main' | 'confirmNew' | 'tour';
 
-interface Spire {
-  x: number;
-  w: number;
-  h: number;
-  peak: number;
-  layer: number;
-  lit: number[];
-}
-
-type Menu = 'main' | 'confirmNew';
-
-const F_SERIF = '"SimSun", "Songti SC", serif';
+// Safe landings in the real map. The tour uses a throwaway WorldState.
+export const LANDINGS = [
+  ['arc_span', 4],
+  ['coast_start', 9],
+  ['tide_entry', 8],
+  ['lab_observation', 4],
+  ['choir_nave', 9],
+  ['sky_corridor', 12],
+  ['hangar_assembly', 4],
+  ['haven_lane', 24],
+] as const;
 
 export class TitleState implements GameState {
   private menu: Menu = 'main';
   private sel = 0;
   private time = 0;
-  private ash: Ash[] = [];
-  private spires: Spire[] = [];
   private hasSave = false;
 
-  constructor(private engine: Engine) {
-    const rng = makeRng(97);
-    for (let i = 0; i < 46; i++) {
-      this.ash.push({
-        x: rng() * VIEW_W,
-        y: rng() * VIEW_H,
-        vx: -4 - rng() * 8,
-        vy: 7 + rng() * 12,
-        ph: rng() * Math.PI * 2,
-      });
-    }
-    // 两侧城堡剪影
-    for (let x = -20; x < VIEW_W + 20; x += 26 + rng() * 40) {
-      const centerDist = Math.abs(x - VIEW_W / 2);
-      if (centerDist < 90 && rng() < 0.7) continue; // 中央留给月亮与角色
-      const layer = rng() < 0.5 ? 0 : 1;
-      const h = 40 + rng() * 90 + (centerDist > 150 ? 40 : 0);
-      const lit: number[] = [];
-      const n = Math.floor(rng() * 3);
-      for (let i = 0; i < n; i++) lit.push(rng());
-      this.spires.push({ x, w: 12 + rng() * 20, h, peak: 8 + rng() * 16, layer, lit });
-    }
-  }
-
-  enter(): void {
+  constructor(private engine: Engine) {}
+  enter() {
     this.engine.audio.playSong('title');
     this.menu = 'main';
     this.sel = 0;
     this.hasSave = this.engine.hasSave();
   }
-
-  private mainItems(): string[] {
-    return this.hasSave ? ['继续冒险', '新的冒险'] : ['开始冒险'];
+  private items() {
+    if (this.menu === 'tour') return LANDINGS.map(([id]) => ZONES[ROOMS[id].zone].name);
+    if (this.menu === 'confirmNew') return ['重新开始', '取消'];
+    return this.hasSave ? ['继续冒险', '区域漫游', '新的冒险'] : ['开始冒险', '区域漫游'];
   }
-
-  update(dt: number): void {
+  private choose() {
+    this.engine.audio.sfx('pickup');
+    if (this.menu === 'tour') {
+      const [room, col] = LANDINGS[this.sel];
+      this.engine.startTour(room, col);
+      return;
+    }
+    if (this.menu === 'confirmNew') {
+      if (this.sel === 0) this.engine.newGame();
+      else this.back();
+      return;
+    }
+    if (this.sel === 0) {
+      if (this.hasSave) this.engine.continueGame();
+      else this.engine.newGame();
+    } else if (this.sel === 1) {
+      this.menu = 'tour';
+      this.sel = 0;
+    } else {
+      this.menu = 'confirmNew';
+      this.sel = 1;
+    }
+  }
+  private back() {
+    this.sel = this.menu === 'tour' ? 1 : 0;
+    this.menu = 'main';
+  }
+  private rowY(i: number) {
+    return this.menu === 'tour' ? 61 + i * 21 : 149 + i * 24;
+  }
+  pointer(x: number, y: number, activate: boolean) {
+    if (this.menu === 'tour' && x >= 22 && x <= 154 && y >= 15 && y <= 42) {
+      if (activate) this.back();
+      return true;
+    }
+    if (x < 23 || x > 180) return false;
+    const i = this.items().findIndex((_, i) => Math.abs(this.rowY(i) - y) < 10.5);
+    if (i < 0) return false;
+    this.sel = i;
+    if (activate) this.choose();
+    return true;
+  }
+  update(dt: number) {
     this.time += dt;
-    for (const a of this.ash) {
-      a.ph += dt;
-      a.x += (a.vx + Math.sin(a.ph * 1.3) * 5) * dt;
-      a.y += a.vy * dt;
-      if (a.y > VIEW_H + 4) {
-        a.y = -4;
-        a.x = Math.random() * VIEW_W;
-      }
-      if (a.x < -4) a.x = VIEW_W + 4;
-    }
-
     const input = this.engine.input;
-    const nOptions = this.menu === 'main' ? this.mainItems().length : 2;
-
-    if (input.pressed('up')) {
-      this.sel = (this.sel - 1 + nOptions) % nOptions;
+    if (input.pressed('up') || input.pressed('down')) {
+      const n = this.items().length;
+      this.sel = (this.sel + n + (input.pressed('up') ? -1 : 1)) % n;
       this.engine.audio.sfx('ui');
     }
-    if (input.pressed('down')) {
-      this.sel = (this.sel + 1) % nOptions;
+    if (input.pressed('confirm') || input.pressed('shoot')) this.choose();
+    else if (this.menu !== 'main' && (input.pressed('pause') || input.pressed('skill'))) {
+      this.back();
       this.engine.audio.sfx('ui');
-    }
-    if (input.pressed('confirm') || input.pressed('shoot')) {
-      this.engine.audio.sfx('pickup');
-      if (this.menu === 'main') {
-        const items = this.mainItems();
-        const it = items[this.sel];
-        if (it === '继续冒险') this.engine.continueGame();
-        else if (it === '开始冒险') this.engine.newGame();
-        else if (it === '新的冒险') {
-          this.menu = 'confirmNew';
-          this.sel = 1;
-        }
-      } else {
-        if (this.sel === 0) this.engine.newGame();
-        else {
-          this.menu = 'main';
-          this.sel = 0;
-        }
-      }
-    }
-    if (input.pressed('pause') || input.pressed('skill')) {
-      if (this.menu !== 'main') {
-        this.menu = 'main';
-        this.sel = 0;
-        this.engine.audio.sfx('ui');
-      }
     }
   }
-
-  render(ctx: CanvasRenderingContext2D): void {
-    const t = this.time;
-
-    // ---- 夜空 ----
-    const grad = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-    grad.addColorStop(0, '#07040e');
-    grad.addColorStop(0.55, '#160d24');
-    grad.addColorStop(1, '#2e1430');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-
-    // 星
-    const rng = makeRng(11);
-    for (let i = 0; i < 46; i++) {
-      const sx = rng() * VIEW_W;
-      const sy = rng() * 170;
-      const tw = 0.25 + 0.7 * Math.abs(Math.sin(t * 1.4 + i * 1.9));
-      ctx.globalAlpha = tw;
-      ctx.fillStyle = i % 6 === 0 ? '#aef4ff' : '#d8dcf0';
-      ctx.fillRect(Math.round(sx), Math.round(sy), i % 9 === 0 ? 2 : 1, i % 9 === 0 ? 2 : 1);
+  render(c: C) {
+    const t = this.time,
+      tour = this.menu === 'tour';
+    const id = tour ? LANDINGS[this.sel][0] : 'coast_start';
+    const r = ROOMS[id];
+    const cam = tour ? Math.max(0, (r.rows[0].length * 16 - 480) * 0.32) : 148 + sin(t * 0.14) * 13;
+    const v = viewOf(r, cam, 0, t, 0, false, false);
+    c.save();
+    c.imageSmoothingEnabled = true;
+    backdrop(c, v);
+    rect(c, 0, 0, 480, 270, gradient(c, 0, 0, 303, 0, '#060d1afc', '#0a1425f4', '#0d1b30b9', '#18244100'));
+    rect(c, 0, 173, 480, 97, gradient(c, 0, 173, 0, 96, '#030c2000', '#071123d9'));
+    if (!tour) {
+      part(c, 'pier', 348, 222, 125, 186);
+      part(c, 'girder', 254, 240, 278, 30);
+      part(c, 'causeway', 248, 222, 270, 49);
+      part(c, 'rail', 381, 193, 89, 31);
+      part(c, 'freight', 430, 194, 45, 30);
+      flag(c, 426, 222, 78, t);
+      rect(c, 248, 222, 234, 1.2, '#ffda90');
+      glow(c, 282, 222, 39, 6, '#ffc576', 0.47);
+      c.imageSmoothingEnabled = false;
+      const pose: CharPose = {
+        runPhase: 0,
+        moving: false,
+        moveSpeed: 0,
+        airborne: false,
+        vy: 0,
+        takeoff: 0,
+        landing: 0,
+        turning: 0,
+        paper: false,
+        stringMode: 'normal',
+        meleeT: 0,
+        meleeStep: 0,
+        shootFlash: 0,
+        hurtFlash: false,
+        time: t,
+      };
+      c.save();
+      c.translate(293, 222);
+      c.scale(1.57, 1.57);
+      drawChar(c, 'kanami', 36, 0, -1, { ...pose, time: t + 1.3 });
+      drawChar(c, 'michele', 0, 0, -1, pose);
+      c.restore();
     }
-    ctx.globalAlpha = 1;
-
-    // ---- 巨月 ----
-    const mx = VIEW_W / 2;
-    const my = 84;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.13;
-    ctx.fillStyle = '#c8c4e8';
-    ctx.beginPath();
-    ctx.arc(mx, my, 86, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#ded8e8';
-    ctx.beginPath();
-    ctx.arc(mx, my, 62, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(150,145,180,0.45)';
-    for (const [ox, oy, cr] of [
-      [-20, -12, 10],
-      [16, 20, 7],
-      [8, -30, 6],
-      [-8, 8, 4],
-    ]) {
-      ctx.beginPath();
-      ctx.arc(mx + ox, my + oy, cr, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // ---- 城堡剪影 ----
-    const layerC = ['#120b1e', '#1e1229'];
-    for (let layer = 0; layer < 2; layer++) {
-      ctx.fillStyle = layerC[layer];
-      for (const s of this.spires) {
-        if (s.layer !== layer) continue;
-        const top = VIEW_H - s.h - (layer === 0 ? 30 : 0);
-        ctx.fillRect(s.x, top, s.w, VIEW_H - top);
-        const cx = s.x + s.w / 2;
-        ctx.beginPath();
-        ctx.moveTo(s.x + s.w * 0.15, top);
-        ctx.lineTo(cx, top - s.peak);
-        ctx.lineTo(s.x + s.w * 0.85, top);
-        ctx.closePath();
-        ctx.fill();
-        for (let i = 0; i < s.w - 2; i += 4) ctx.fillRect(s.x + i, top - 3, 2, 3);
-        // 窗火
-        for (let i = 0; i < s.lit.length; i++) {
-          const wy = top + 8 + s.lit[i] * (s.h - 20);
-          const wx = s.x + 3 + ((i * 7) % Math.max(4, s.w - 5));
-          const flick = 0.4 + 0.5 * Math.abs(Math.sin(t * 3 + i * 2 + s.x));
-          ctx.globalAlpha = flick;
-          ctx.fillStyle = '#ffb85c';
-          ctx.fillRect(Math.round(wx), Math.round(wy), 2, 3);
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = layerC[layer];
-        }
-      }
-    }
-
-    // 雾霭
-    ctx.fillStyle = 'rgba(90,70,130,0.10)';
-    ctx.fillRect(0, 150, VIEW_W, 40);
-    ctx.fillStyle = 'rgba(90,70,130,0.14)';
-    ctx.fillRect(0, 205, VIEW_W, 46);
-
-    // ---- 标题 ----
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    const titleY = 38;
-    ctx.font = `bold 32px ${F_SERIF}`;
-    ctx.fillStyle = '#0e0a14';
-    for (const [ox, oy] of [
-      [-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1], [-1, 1], [1, -1],
-    ]) {
-      ctx.fillText('卡拉比丘', VIEW_W / 2 + ox, titleY + oy);
-    }
-    const tg = ctx.createLinearGradient(0, titleY, 0, titleY + 34);
-    tg.addColorStop(0, '#f4e6bc');
-    tg.addColorStop(0.5, '#d8b060');
-    tg.addColorStop(1, '#8a5c28');
-    ctx.fillStyle = tg;
-    ctx.fillText('卡拉比丘', VIEW_W / 2, titleY);
-    const sparkT = (t * 0.6) % 1;
-    if (sparkT < 0.35) {
-      const sx2 = VIEW_W / 2 - 58 + sparkT * 330;
-      ctx.globalAlpha = 0.8 - sparkT * 2;
-      ctx.fillStyle = '#fff8e0';
-      ctx.fillRect(Math.round(sx2), titleY + 4, 2, 2);
-      ctx.fillRect(Math.round(sx2) - 1, titleY + 5, 4, 1);
-      ctx.globalAlpha = 1;
-    }
-
-    ctx.font = `bold 12px ${F_SERIF}`;
-    ctx.fillStyle = '#4a3658';
-    ctx.fillText('· 弦 间 冒 险 ·', VIEW_W / 2, 76);
-    ctx.font = '7px monospace';
-    ctx.fillStyle = '#564468';
-    ctx.fillText('~ STRINOVA FAN GAME ~', VIEW_W / 2, 93);
-    ctx.fillStyle = '#a8823c';
-    ctx.fillRect(VIEW_W / 2 - 70, 106, 140, 1);
-    ctx.fillRect(VIEW_W / 2 - 2, 104, 4, 4);
-
-    // ---- 石台上的两位角色 ----
-    const pedY = 216;
-    for (const px of [VIEW_W / 2 - 78, VIEW_W / 2 + 54]) {
-      ctx.fillStyle = '#241a32';
-      ctx.fillRect(px, pedY, 24, 16);
-      ctx.fillStyle = '#3a2c4a';
-      ctx.fillRect(px - 3, pedY, 30, 3);
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      ctx.fillRect(px - 3, pedY, 30, 1);
-    }
-    const idlePose: CharPose = {
-      runPhase: 0,
-      moving: false,
-      moveSpeed: 0,
-      airborne: false,
-      vy: 0,
-      takeoff: 0,
-      landing: 0,
-      turning: 0,
-      paper: false,
-      stringMode: 'normal',
-      meleeT: 0,
-      meleeStep: 0,
-      shootFlash: 0,
-      hurtFlash: false,
-      time: t,
+    c.restore();
+    if (!this.engine.hasUiSurface) this.renderUi(c);
+  }
+  renderUi(c: C) {
+    const t = this.time,
+      tour = this.menu === 'tour';
+    const gold = '#ffda91',
+      ivory = '#fff5df';
+    c.save();
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    const text = (s: string, x: number, y: number, size: number, col: string, serif = false, bold = false) => {
+      c.font = (bold ? 'bold ' : '') + size + 'px ' + (serif ? SERIF : SANS);
+      c.fillStyle = col;
+      c.fillText(s, x, y);
     };
-    drawChar(ctx, 'michele', VIEW_W / 2 - 66, pedY, 1, idlePose);
-    drawChar(ctx, 'kanami', VIEW_W / 2 + 66, pedY, -1, { ...idlePose, time: t + 1.3 });
-
-    // ---- 菜单 ----
-    const mainCount = this.mainItems().length;
-    const mainPanelH = mainCount * 20 + 12;
-    const panel = this.menu === 'main'
-      ? { x: VIEW_W / 2 - 66, y: 150 - mainPanelH / 2, w: 132, h: mainPanelH }
-      : { x: VIEW_W / 2 - 96, y: 112, w: 192, h: 74 };
-    ctx.fillStyle = 'rgba(6,4,12,0.62)';
-    ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
-    ctx.strokeStyle = 'rgba(168,130,60,0.35)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(panel.x + 0.5, panel.y + 0.5, panel.w - 1, panel.h - 1);
-
-    ctx.font = `10px ${F_SERIF}`;
-    if (this.menu === 'main') {
-      const items = this.mainItems();
-      items.forEach((it, i) => {
-        const y = panel.y + 7 + i * 20;
-        const selected = i === this.sel;
-        if (selected) {
-          ctx.fillStyle = '#f0e0b0';
-          ctx.fillText(`✦ ${it} ✦`, VIEW_W / 2, y);
-        } else {
-          ctx.fillStyle = '#6a6080';
-          ctx.fillText(it, VIEW_W / 2, y);
-        }
-      });
-    } else if (this.menu === 'confirmNew') {
-      ctx.fillStyle = '#d8ccb0';
-      ctx.fillText('开始新的冒险将覆盖现有进度,确定吗?', VIEW_W / 2, 120);
-      const opts = ['覆盖并重新开始', '返回'];
-      opts.forEach((o, i) => {
-        const y = 142 + i * 17;
-        const selected = i === this.sel;
-        ctx.fillStyle = selected ? (i === 0 ? '#e88a8a' : '#f0e0b0') : '#6a6080';
-        ctx.fillText(selected ? `✦ ${o} ✦` : o, VIEW_W / 2, y);
-      });
+    if (tour) {
+      text('‹   区域漫游', 32, 28, 13, ivory, true, true);
+      line(c, 33, 44, 142, 44, '#fed99f57', 0.5);
+      text('自由试玩  ·  不写入存档', 34, 241, 7.8, '#ffd39c');
+      text(ROOMS[LANDINGS[this.sel][0]].name, 321, 238, 11, ivory, true, true);
+    } else {
+      arc(c, 41, 46, 8, gold, 0.85);
+      poly(c, gold, 41, 34, 42.5, 46, 41, 58, 39.5, 46);
+      line(c, 29, 46, 53, 46, gold, 0.45);
+      text('卡 拉 比 丘', 60, 46, 9, gold, true, true);
+      text('S T R I N O V A', 130, 46, 6.6, gold);
+      for (const [i, char] of [...'弦间冒险'].entries()) text(char, 29 + i * 42, 84, 38, ivory, true, true);
+      line(c, 33, 116, 81, 116, '#f6ce858c', 0.45);
+      text('S T R I N G B O U N D', 89, 116, 6, gold);
+      line(c, 166, 116, 194, 116, '#f6ce858c', 0.45);
+      if (this.menu === 'confirmNew') text('将覆盖原有存档', 37, 133, 8, '#ffb48f');
+      if (this.menu === 'main' && this.sel === 1) text('8 区  ·  不存档', 116, 173, 7, '#ccdae5');
+      text('同人作品  ·  非官方  ·  仅供学习交流', 33, 249, 6.8, '#8294aa');
     }
-
-    // ---- 飘灰 ----
-    for (const a of this.ash) {
-      const tw = 0.2 + 0.3 * Math.abs(Math.sin(a.ph * 2));
-      ctx.globalAlpha = tw;
-      ctx.fillStyle = '#c8bcd8';
-      ctx.fillRect(Math.round(a.x), Math.round(a.y), 1, 1);
-    }
-    ctx.globalAlpha = 1;
-
-    // ---- 底部 ----
-    ctx.font = `7px ${F_SERIF}`;
-    ctx.fillStyle = '#4a4258';
-    ctx.fillText('同人作品 · 非官方 · 仅供学习交流', VIEW_W / 2, VIEW_H - 12);
-    if (this.engine.world.cleared) {
-      ctx.fillStyle = '#d8b060';
-      ctx.fillText('★ 已通关 ★', VIEW_W / 2, VIEW_H - 22);
-    }
-    ctx.textAlign = 'left';
+    this.items().forEach((name, i) => {
+      const y = this.rowY(i),
+        on = i === this.sel;
+      if (on) {
+        rect(c, 30, y - 9, 131, 18, gradient(c, 30, y, 131, 0, '#ffc67226', '#ffda9700'));
+        const x = 38 + sin(t * 3) * 0.9;
+        poly(c, gold, x, y - 4, x + 4, y, x, y + 4, x - 4, y);
+        light(c, x, y, 9, gold, 0.53);
+      }
+      text(name, 51, y, tour ? 10.4 : 11.4, on ? gold : '#d1d7e0', true, on);
+    });
+    c.restore();
   }
 }

@@ -44,6 +44,13 @@ import {
   type ParsedRows,
 } from '../levels/levels';
 import { CatTurret, SonarDart } from '../entities/gadgets';
+import { ready } from '../render/stratos/art';
+import { viewOf } from '../render/stratos/view';
+import { backdrop, foreground, anchors } from '../render/stratos/scene';
+import { station, altar, rescueCell, portal, treasure } from '../render/stratos/objects';
+import { dress } from '../render/stratos/dressing';
+import { specialTile, inlay } from '../render/stratos/specials';
+import { drawTerrain } from '../render/stratos/terrain';
 import { Background } from '../render/background';
 import { drawCandle, drawExitGate, drawPickup } from '../render/sprites';
 import { drawSolidTile, roomSeedOf, tileNoise } from '../render/tileStyles';
@@ -176,6 +183,7 @@ const ZONE_INDEX: Record<string, number> = {
   sky: 3,
   hangar: 6,
   haven: 7,
+  arc: 8,
 };
 
 const ZONE_MAP_ORIGIN = ROOM_LIST.reduce(
@@ -1112,7 +1120,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
     }
 
     // 主线叙事节拍:一次性,触发即写旗标并存档。
-    if (this.introT <= 0 && !this.player.dead) {
+    if (!this.engine.touring && this.introT <= 0 && !this.player.dead) {
       const beat = storyBeatFor(this.roomId, this.world, this.corrupted);
       if (beat) {
         this.world.flags.add(beat.flag);
@@ -1513,7 +1521,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
         id: `bench:${b.x}`,
         zone: { x: b.x - 14, y: b.y - 30, w: 28, h: 30 },
         label: b.resting ? '信标菜单' : '休息',
-        anchor: { x: b.x, y: b.y - 32 },
+        anchor: { x: b.x, y: b.y - (ready() ? 46 : 32) },
         interact: () => {
           if (b.resting) {
             // 已休息过:第二次 F 打开信标菜单(传送/配载/觉醒)。
@@ -1534,7 +1542,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
           w.char = this.player.char;
           this.engine.persistWorld();
           this.sfx('checkpoint');
-          this.toast('信标已激活 · 进度已保存');
+          this.toast(this.engine.touring ? '信标已激活 · 漫游不存档' : '信标已激活 · 进度已保存');
           this.particles.burst(b.x, b.y - 14, 16, '#8ee8f4', 70, 0.7, 'spark');
         },
       });
@@ -1547,7 +1555,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
         id: `ability:${a.kind}`,
         zone: { x: a.x - 12, y: a.y - 28, w: 24, h: 28 },
         label: '取得能力',
-        anchor: { x: a.x, y: a.y - 28 },
+        anchor: { x: a.x, y: a.y - (ready() ? 40 : 28) },
         interact: () => {
           const idx = this.abilitySpots.indexOf(a);
           if (idx >= 0) this.abilitySpots.splice(idx, 1);
@@ -1563,7 +1571,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
         id: 'kanami',
         zone: { x: k.x - 12, y: k.y - 26, w: 24, h: 26 },
         label: '解救香奈美',
-        anchor: { x: k.x, y: k.y - 26 },
+        anchor: { x: k.x, y: k.y - (ready() ? 38 : 26) },
         interact: () => {
           this.kanamiSpot = null;
           this.grantAbility('kanami', k.x, k.y);
@@ -2275,6 +2283,11 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
     this.camY = lerp(this.camY, targetY, k);
   }
 
+  vista(cx = Math.round(this.camX), cy = Math.round(this.camY)) {
+    return viewOf(this.room, cx, cy, this.time, this.transitionBackgroundMix(),
+      this.world.activatedBeacons.has('arc_gate'), this.corrupted);
+  }
+
   // ---------------- 渲染 ----------------
   render(
     ctx: CanvasRenderingContext2D,
@@ -2282,6 +2295,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
     playerVisible = true,
     transitionWorldOffsetX = 0,
     transitionWorldOffsetY = 0,
+    sharedBackdrop = false,
   ): void {
     this.updateVisualTheme();
     const shakeX = this.shakeT > 0 ? (Math.random() - 0.5) * this.shakeMag : 0;
@@ -2292,19 +2306,39 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
     const backdropX = this.camX + this.backdropOffsetX;
     const backdropY = this.camY + this.backdropOffsetY;
     const backgroundMix = this.transitionBackgroundMix();
-    this.renderBackground(ctx, backdropX, backdropY, backgroundMix);
+    const vista = this.vista(cx, cy);
+    if (!sharedBackdrop) {
+      if (ready()) backdrop(ctx, vista);
+      else this.renderBackground(ctx, backdropX, backdropY, backgroundMix);
+    }
 
     ctx.save();
     ctx.translate(-cx + transitionWorldOffsetX, -cy + transitionWorldOffsetY);
 
+    if (ready()) {
+      anchors(ctx, vista);
+      drawTerrain(ctx, this.level, vista, this.room.transition?.to, -transitionWorldOffsetY);
+    }
     this.renderTiles(ctx, cx, cy);
     this.mechanics.render(ctx);
 
     // 信标 / 能力祭坛 / 香奈美 / 传送门
-    for (const b of this.benches) drawBench(ctx, b.x, b.y, b.resting || this.world.benchRoom === this.roomId, this.time);
-    for (const a of this.abilitySpots) drawAbilityShrine(ctx, a.x, a.y, a.kind, this.time);
-    if (this.kanamiSpot) drawCagedKanami(ctx, this.kanamiSpot.x, this.kanamiSpot.y, this.time);
+    const detailed = ready();
+    for (const b of this.benches) {
+      const current = b.resting || this.world.benchRoom === this.roomId;
+      if (detailed) {
+        const lit = current || this.world.activatedBeacons.has(this.roomId);
+        station(ctx, b.x, b.y, lit, current, this.time);
+      } else drawBench(ctx, b.x, b.y, current, this.time);
+    }
+    const drawAltar = detailed ? altar : drawAbilityShrine;
+    for (const a of this.abilitySpots) drawAltar(ctx, a.x, a.y, a.kind, this.time);
+    if (this.kanamiSpot) {
+      drawCagedKanami(ctx, this.kanamiSpot.x, this.kanamiSpot.y, this.time);
+      if (detailed) rescueCell(ctx, this.kanamiSpot.x, this.kanamiSpot.y, this.time);
+    }
     if (this.shopSpot) {
+      if (detailed) dress(ctx, 'haven', 2, this.shopSpot.x - 23, this.shopSpot.y, 0.92, this.time);
       drawNavigator(ctx, this.shopSpot.x, this.shopSpot.y, this.time, false);
     }
     // 城镇装饰:热闹度全部由既有旗标推出,画在 NPC 之前(人站在摊子前面)
@@ -2312,10 +2346,11 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
       drawHavenDecor(ctx, this.roomId, havenLiveliness(this.world), this.theme, this.time);
     }
     for (const spot of this.npcSpots) drawVillager(ctx, spot.x, spot.y, this.time, spot.npc.color);
-    if (this.gate.active) drawExitGate(ctx, this.gate.x, this.gate.y, this.time);
+    if (this.gate.active) (detailed ? portal : drawExitGate)(ctx, this.gate.x, this.gate.y, this.time);
 
     // 拾取物
-    for (const pk of this.pickups) drawPickup(ctx, pk.kind, pk.x, pk.y, pk.t);
+    const drawTreasure = detailed ? treasure : drawPickup;
+    for (const pk of this.pickups) drawTreasure(ctx, pk.kind, pk.x, pk.y, pk.t);
 
     // 部署物
     for (const t of this.turrets) t.render(ctx, this.time);
@@ -2330,7 +2365,16 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
     if (this.boss) this.boss.render(ctx, this.time);
 
     // 玩家
-    if (playerVisible) this.player.render(ctx, this.time);
+    if (playerVisible) {
+      const p=this.player;
+      if (p.onGround && !p.dead) {
+        ctx.save();
+        ctx.fillStyle='#071126b8';
+        ctx.beginPath();ctx.ellipse(p.x,p.y+.35,9,1.6,0,0,Math.PI*2);ctx.fill();
+        ctx.restore();
+      }
+      p.render(ctx, this.time);
+    }
     this.renderFloatingHints(ctx);
 
     // 子弹
@@ -2361,7 +2405,8 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
     ctx.restore();
 
     // 前景遮挡层(视差 1.3)
-    this.renderBackgroundFront(ctx, backdropX, backdropY, backgroundMix);
+    if (ready()) foreground(ctx, vista);
+    else this.renderBackgroundFront(ctx, backdropX, backdropY, backgroundMix);
 
     // 环境微粒(屏幕空间)
     const driftDraw = this.theme.atmosphere.drift;
@@ -2440,28 +2485,16 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
-    // 场景开场横幅(哥特卷轴风)
     if (transient && this.introT > 0) {
       const a = clamp(this.introT > 2.2 ? (2.8 - this.introT) / 0.6 : this.introT / 0.8, 0, 1);
-      const cyy = VIEW_H / 2;
-      ctx.globalAlpha = a * 0.85;
-      ctx.fillStyle = 'rgba(8,5,14,0.9)';
-      ctx.fillRect(0, cyy - 30, VIEW_W, 58);
-      ctx.fillStyle = '#a8823c';
-      ctx.fillRect(VIEW_W / 2 - 90, cyy - 30, 180, 1);
-      ctx.fillRect(VIEW_W / 2 - 90, cyy + 27, 180, 1);
-      ctx.fillRect(VIEW_W / 2 - 2, cyy - 33, 4, 4);
-      ctx.fillRect(VIEW_W / 2 - 2, cyy + 25, 4, 4);
-      ctx.globalAlpha = a;
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 14px "SimSun", "Songti SC", serif';
-      ctx.fillStyle = '#e8d8a8';
-      ctx.fillText(this.zone.name, VIEW_W / 2, cyy - 10);
-      ctx.font = '9px "SimSun", "Songti SC", serif';
-      ctx.fillStyle = '#8a7a98';
-      ctx.fillText(this.zone.subtitle, VIEW_W / 2, cyy + 12);
-      ctx.textAlign = 'left';
-      ctx.globalAlpha = 1;
+      ctx.save(); ctx.globalAlpha = a;
+      ctx.font = 'bold 12px "Songti SC","Noto Serif CJK SC",serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillStyle = '#fff5ce'; ctx.shadowColor='#071632';ctx.shadowBlur=6;
+      ctx.fillText(this.zone.name.split('').join(' '),240,43);
+      ctx.fillStyle = '#ffdf90';
+      ctx.fillRect(174,42,21,.7);ctx.fillRect(285,42,21,.7);
+      ctx.restore();
     }
 
     if (transient) drawOverlays(ctx, this.overlayView());
@@ -2512,9 +2545,10 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         const t = this.level.tiles[r * this.level.w + c];
-        if (t === T_EMPTY) continue;
+        if (t === T_EMPTY || (ready() && (t === T_SOLID || t === T_ONEWAY))) continue;
         const x = c * TILE;
         const y = r * TILE;
+        if (ready() && specialTile(ctx, this.level, c, r, t, this.time, this.mechanics.polarityOpen)) continue;
         switch (t) {
           case T_SOLID: {
             const h = tileNoise(c, r, this.roomSeed);
@@ -2565,6 +2599,10 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
             if (rev > 0) {
               // 显形中的弦能平台(临近消失时闪烁)
               const blink = rev < 1.2 && Math.floor(this.time * 8) % 2 === 0 ? 0.4 : 0.9;
+              if (ready()) {
+                inlay(ctx, x, y, 'echo', blink);
+                break;
+              }
               ctx.globalAlpha = blink;
               ctx.fillStyle = '#8ee8f4';
               ctx.fillRect(x, y, TILE, 2);
@@ -2642,6 +2680,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
             // 若只靠香奈美才能发现,墙后的奖励对半个游戏等于不存在。
             ctx.fillStyle = theme.tileBase;
             ctx.fillRect(x, y, TILE, TILE);
+            if (ready()) inlay(ctx, x, y, 'crack');
             // 补砌边框:上/左提亮、下/右压暗,读起来像一块后填进墙里的砖
             ctx.fillStyle = 'rgba(255,255,255,0.16)';
             ctx.fillRect(x + 1, y + 1, TILE - 2, 1);
@@ -2711,6 +2750,7 @@ export class PlayState implements GameState, WorldApi, MechanicsHost, PlayerHost
               const h = (c * 23 + r * 11 + k * 41) & 15;
               ctx.fillRect(x + ox + 1 + h, y + 1, 1, 3);
             }
+            if (ready()) inlay(ctx, x + ox, y, 'crumble');
             if (timer > 0) {
               ctx.globalAlpha = 0.5;
               ctx.fillStyle = theme.tileDark;

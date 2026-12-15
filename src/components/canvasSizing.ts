@@ -23,3 +23,9 @@ export function calculateCanvasDisplaySize(
     scale,
   };
 }
+
+// Fill the available area while keeping physics in original world pixels.
+export function calculateSceneSize(w:number,h:number,lw:number,lh:number):CanvasDisplaySize {
+  const scale=Math.max(.01,Math.min(w/lw,h/lh));
+  return {scale,width:lw*scale,height:lh*scale};
+}

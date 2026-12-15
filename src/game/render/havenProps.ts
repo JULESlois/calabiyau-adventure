@@ -10,6 +10,8 @@
 //   3 boss:arbiter|gambit  夜市摊位、灯全亮
 //   4 boss:guardian   烟花
 
+import { ready } from './stratos/art';
+import { dress, pinwheel } from './stratos/dressing';
 import { TILE } from '../constants';
 import type { LevelTheme } from '../levels/levels';
 
@@ -63,12 +65,39 @@ export function drawHavenDecor(
   for (const d of havenDecorFor(roomId, liveliness)) {
     const x = d.col * TILE + TILE / 2;
     const y = d.row * TILE;
+    if (ready() && d.kind === 'windmill') {
+      pinwheel(ctx, x, y, time);
+      continue;
+    }
+    if (ready() && d.kind === 'bench') {
+      dress(ctx, 'haven', 1, x, y, 0.76, time);
+      if (liveliness >= 1) {
+        ctx.fillStyle = '#c6553b';
+        ctx.fillRect(x - 10, y - 9, 7, 2);
+      }
+      continue;
+    }
+    if (ready() && (d.kind === 'teastall' || d.kind === 'market')) {
+      dress(ctx, 'haven', 2, x, y, d.kind === 'market' ? 0.82 : 1.12, time);
+      if (d.kind === 'market') dress(ctx, 'coast', 2, x + 19, y, 0.37, time);
+      continue;
+    }
     switch (d.kind) {
-      case 'bench': drawBenchSeat(ctx, x, y, liveliness); break;
-      case 'teastall': drawTeaStall(ctx, x, y, theme, time); break;
-      case 'windmill': drawWindmill(ctx, x, y, theme, time); break;
-      case 'market': drawMarketStall(ctx, x, y, theme, time, d.col); break;
-      case 'child': drawChild(ctx, x, y, time, d.col); break;
+      case 'bench':
+        drawBenchSeat(ctx, x, y, liveliness);
+        break;
+      case 'teastall':
+        drawTeaStall(ctx, x, y, theme, time);
+        break;
+      case 'windmill':
+        drawWindmill(ctx, x, y, theme, time);
+        break;
+      case 'market':
+        drawMarketStall(ctx, x, y, theme, time, d.col);
+        break;
+      case 'child':
+        drawChild(ctx, x, y, time, d.col);
+        break;
     }
   }
   if (liveliness >= 4) drawFireworks(ctx, time);
@@ -93,13 +122,7 @@ function drawBenchSeat(ctx: CanvasRenderingContext2D, x: number, y: number, live
 }
 
 /** 茶摊:Lv1 开张。壶口冒热气。 */
-function drawTeaStall(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  theme: LevelTheme,
-  time: number,
-): void {
+function drawTeaStall(ctx: CanvasRenderingContext2D, x: number, y: number, theme: LevelTheme, time: number): void {
   const bx = Math.round(x);
   const by = Math.round(y);
   // 摊面与支腿
@@ -130,13 +153,7 @@ function drawTeaStall(
 }
 
 /** 风车:Lv2 起转动。转速恒定,是"日子恢复了"的可读信号。 */
-function drawWindmill(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  theme: LevelTheme,
-  time: number,
-): void {
+function drawWindmill(ctx: CanvasRenderingContext2D, x: number, y: number, theme: LevelTheme, time: number): void {
   const bx = Math.round(x);
   const by = Math.round(y);
   ctx.fillStyle = '#5a3a26';

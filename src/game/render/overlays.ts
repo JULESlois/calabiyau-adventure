@@ -91,7 +91,7 @@ export interface OverlayView {
 }
 
 const ZONE_COLOR: Record<string, string> = {
-  coast: '#c2743e', tide: '#58a894', lab: '#5a78c8',
+  arc: '#d6b875', haven: '#e69593', coast: '#c2743e', tide: '#58a894', lab: '#5a78c8',
   choir: '#b878b8', sky: '#a8b0cc', hangar: '#c85a5c',
 };
 
@@ -135,49 +135,50 @@ export function drawOverlays(ctx: CanvasRenderingContext2D, view: OverlayView): 
 // 房间名 / 事件提示
 function drawToasts(ctx: CanvasRenderingContext2D, view: OverlayView): void {
   if (view.toasts.length === 0) return;
+  ctx.save();
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.font = F_SMALL;
-  let ty = VIEW_H - 34;
+  let ty = VIEW_H - 22;
   for (const t of view.toasts) {
     const a = clamp(t.t / 0.5, 0, 1);
     ctx.globalAlpha = a * 0.9;
     ctx.fillStyle = 'rgba(8,5,14,0.75)';
     const tw = ctx.measureText(t.msg).width;
-    ctx.fillRect(VIEW_W / 2 - tw / 2 - 6, ty - 3, tw + 12, 13);
+    ctx.fillRect(VIEW_W / 2 - tw / 2 - 6, ty - 7, tw + 12, 14);
     ctx.fillStyle = '#d8ccb0';
     ctx.fillText(t.msg, VIEW_W / 2, ty);
     ctx.globalAlpha = 1;
     ty -= 16;
   }
-  ctx.textAlign = 'left';
+  ctx.restore();
 }
 
 function drawInteractionPrompt(ctx: CanvasRenderingContext2D, view: OverlayView): void {
   if (!view.promptAnchor) return;
-  const bx = Math.round(view.promptAnchor.x - view.camX);
-  const by = Math.round(view.promptAnchor.y - view.camY);
-  // 六种可交互对象过去共用一个没有标签的「F」方框,玩家按下前不知道会发生什么。
   const key = actionLabel('interact', view.device);
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 9px monospace';
   const keyW = Math.max(12, ctx.measureText(key).width + 7);
-  ctx.fillStyle = 'rgba(8, 6, 16, 0.9)';
-  ctx.fillRect(bx - keyW / 2, by - 10, keyW, 12);
+  ctx.font = F_SMALL;
+  const lw = view.promptLabel ? ctx.measureText(view.promptLabel).width + 9 : 0;
+  const w = keyW + lw;
+  const x = clamp(Math.round(view.promptAnchor.x - view.camX - w / 2), 3, VIEW_W - w - 3);
+  const y = Math.max(4, Math.round(view.promptAnchor.y - view.camY) - 13);
+  ctx.fillStyle = 'rgba(8, 12, 24, .86)';
+  ctx.fillRect(x, y, w, 13);
   ctx.strokeStyle = '#8ee8f4';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(bx - keyW / 2 + 0.5, by - 9.5, keyW - 1, 11);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(key, bx, by - 4);
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(x + .5, y + .5, keyW - 1, 12);
   if (view.promptLabel) {
-    ctx.font = F_SMALL;
-    const lw = ctx.measureText(view.promptLabel).width;
-    ctx.fillStyle = 'rgba(8, 6, 16, 0.82)';
-    ctx.fillRect(bx - lw / 2 - 3, by + 2, lw + 6, 12);
-    ctx.fillStyle = '#cfe8f4';
-    ctx.fillText(view.promptLabel, bx, by + 8);
+    ctx.fillStyle = '#deedf4';
+    ctx.fillText(view.promptLabel, x + keyW + lw / 2, y + 6.5);
   }
+  ctx.font = 'bold 9px monospace';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(key, x + keyW / 2, y + 6.5);
   ctx.restore();
 }
 
@@ -545,8 +546,8 @@ function drawMap(ctx: CanvasRenderingContext2D, view: OverlayView): void {
   ctx.fillStyle = 'rgba(4,3,10,0.88)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
-  const cw = 30;
-  const ch = 20;
+  const cw = 24;
+  const ch = 16;
   let minX = 99;
   let maxX = -99;
   let minY = 99;
@@ -642,7 +643,7 @@ function drawMap(ctx: CanvasRenderingContext2D, view: OverlayView): void {
         ctx.fillStyle = gated ? '#d8a850' : '#8ee8f4';
         ctx.globalAlpha = 0.85;
       }
-      const midY = y + h / 2;
+      const midY = y + h / 2 + (r.exits.filter(a => a.side === e.side).length > 1 ? (e.to < r.rows.length * 0.55 ? -3 : 3) : 0);
       const stub = revisit ? 6 : 5;
       if (e.side === 'left') ctx.fillRect(x - stub + 2, midY - 1, stub, 2);
       else if (e.side === 'right') ctx.fillRect(x + cw - 2, midY - 1, stub, 2);

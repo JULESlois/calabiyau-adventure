@@ -4,6 +4,7 @@ export type MusicCue =
   | 'tide'
   | 'lab'
   | 'choir'
+  | 'arc'
   | 'sky'
   | 'hangar'
   | 'haven'
@@ -104,6 +105,15 @@ export const MUSIC_LIBRARY: Record<MusicCue, MusicDefinition> = {
     bass: [0, 3, 2, 1, 0, 5, 3, 2],
     leadWave: 'sine', padWave: 'triangle', bassWave: 'triangle',
     percussion: 'ritual', cutoff: 1700, resonance: 2.1,
+  },
+  arc: {
+    bpm: 84, root: 220,
+    scale: [0, 2, 4, 6, 7, 9, 11], chords: [0, 7, 9, 2, 4, 0, 2, 7],
+    melodyA: [4, -1, 2, 1, 0, -1, -1, 3, 4, 5, -1, 6, 4, -1, 2, -1],
+    melodyB: [5, 6, 4, -1, 2, 1, 0, -1, 3, -1, 1, 4, 2, 1, 0, -1],
+    bass: [0, 4, 2, 5, 4, 1, 3, 4],
+    leadWave: 'sine', padWave: 'triangle', bassWave: 'sine',
+    percussion: 'air', cutoff: 2800, resonance: 1.4,
   },
   sky: {
     bpm: 96,

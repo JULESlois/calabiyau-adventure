@@ -1,3 +1,5 @@
+import { ready } from '../render/stratos/art';
+import { passage } from '../render/stratos/scene';
 import { VIEW_H, VIEW_W } from '../constants';
 import type { Engine, GameState } from '../Engine';
 import type { PlayState } from './PlayState';
@@ -57,13 +59,15 @@ export class RoomTransitionState implements GameState {
     const alignment = 1 - eased;
     const nextWorldX = this.next.transitionWorldOffsetX * alignment;
     const nextWorldY = this.next.transitionWorldOffsetY * alignment;
+    const oldWorldY = -this.next.transitionWorldOffsetY * eased;
 
     ctx.fillStyle = '#05040a';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    this.renderScene(ctx, this.previous, offsets.oldX, offsets.oldY, 0, 0);
+    if (ready()) passage(ctx, this.previous.vista(), this.next.vista(), eased);
+    this.renderScene(ctx, this.previous, offsets.oldX, offsets.oldY, 0, oldWorldY);
     this.renderScene(ctx, this.next, offsets.nextX, offsets.nextY, nextWorldX, nextWorldY);
     const oldPlayerX = this.previous.player.x - Math.round(this.previous.camX) + offsets.oldX;
-    const oldPlayerY = this.previous.player.y - Math.round(this.previous.camY) + offsets.oldY;
+    const oldPlayerY = this.previous.player.y - Math.round(this.previous.camY) + offsets.oldY + oldWorldY;
     const nextPlayerX = this.next.player.x - Math.round(this.next.camX) + offsets.nextX + nextWorldX;
     const nextPlayerY = this.next.player.y - Math.round(this.next.camY) + offsets.nextY + nextWorldY;
     const playerX = oldPlayerX + (nextPlayerX - oldPlayerX) * eased;
@@ -90,7 +94,7 @@ export class RoomTransitionState implements GameState {
     ctx.rect(0, 0, VIEW_W, VIEW_H);
     ctx.clip();
     ctx.translate(Math.round(x), Math.round(y));
-    state.render(ctx, false, false, worldX, worldY);
+    state.render(ctx, false, false, worldX, worldY, ready());
     ctx.restore();
   }
 }

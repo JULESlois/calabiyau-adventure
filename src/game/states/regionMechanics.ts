@@ -3,6 +3,8 @@
 // 这些系统彼此独立,只通过 MechanicsHost 这个窄接口回访房间(时间、tile 数据、粒子、玩家位置)。
 // 把它们从 PlayState 里搬出来,是为了让"再加一种区域机关"不必再动那个房间状态类。
 
+import { machines } from '../render/stratos/machines';
+import { ready } from '../render/stratos/art';
 import { NODE_LIT_TIME, TILE } from '../constants';
 import type { ParticleSystem } from '../entities/particles';
 import type { Player } from '../entities/Player';
@@ -544,6 +546,7 @@ export class RegionMechanics {
 
   /** 绘制顺序与原先 PlayState 内联时一致:喷流/传送带/共鸣器/终端/闸门 → 气流 → 平台。 */
   render(ctx: CanvasRenderingContext2D): void {
+    if (ready()) return machines(ctx, this, this.host, RESONATOR_PERIOD);
     const { time, theme } = this.host;
 
     for (const jet of this.pressureJets) {

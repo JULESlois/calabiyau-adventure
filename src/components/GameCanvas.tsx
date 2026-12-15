@@ -1,9 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { TitleState } from '../game/states/TitleState';
+import { TouchPad } from './TouchPad';
 import { Engine } from '../game/Engine';
 import { VIEW_W, VIEW_H } from '../game/constants';
-import { calculateCanvasDisplaySize } from './canvasSizing';
+import { calculateSceneSize } from './canvasSizing';
 
 export default function GameCanvas() {
+  const [touch, setTouch] = useState(false);
+  const [atTitle, setTitle] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const uiCanvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -17,17 +21,37 @@ export default function GameCanvas() {
 
     const engine = new Engine(canvas);
     engineRef.current = engine;
+    engine.onTitleChange = setTitle;
     engine.start();
+    const titlePointer = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') setTouch(true);
+      const bounds = canvas.getBoundingClientRect();
+      const hit =
+        engine.state instanceof TitleState &&
+        engine.state.pointer(
+          ((e.clientX - bounds.left) * VIEW_W) / bounds.width,
+          ((e.clientY - bounds.top) * VIEW_H) / bounds.height,
+          e.type === 'pointerdown',
+        );
+      canvas.style.cursor = hit ? 'pointer' : '';
+    };
+    canvas.addEventListener('pointermove', titlePointer);
+    canvas.addEventListener('pointerdown', titlePointer);
 
     const fit = () => {
       const shell = canvas.parentElement?.parentElement ?? canvas.parentElement;
       if (!shell) return;
-      const display = calculateCanvasDisplaySize(shell.clientWidth, shell.clientHeight, VIEW_W, VIEW_H);
+      const display = calculateSceneSize(shell.clientWidth, shell.clientHeight, VIEW_W, VIEW_H);
+      const density = display.width >= 1440 ? 3 : 2;
+      if (canvas.width !== VIEW_W * density) {
+        canvas.width = VIEW_W * density;
+        canvas.height = VIEW_H * density;
+      }
       canvas.style.width = `${display.width}px`;
       canvas.style.height = `${display.height}px`;
       if (uiCanvas) {
         // UI 画布按显示分辨率(含 dpr)开背板:文字在真实像素上栅格化,
-        // 世界画面仍是 480×270 整数放大 —— 像素风与可读性各取所需。
+        // 场景纹理使用 2–3 倍背板，角色保留原始像素 —— 像素风与可读性各取所需。
         const dpr = window.devicePixelRatio || 1;
         uiCanvas.style.width = `${display.width}px`;
         uiCanvas.style.height = `${display.height}px`;
@@ -44,6 +68,8 @@ export default function GameCanvas() {
     return () => {
       window.removeEventListener('resize', fit);
       resizeObserver?.disconnect();
+      canvas.removeEventListener('pointermove', titlePointer);
+      canvas.removeEventListener('pointerdown', titlePointer);
       engine.stop();
       engineRef.current = null;
     };
@@ -70,6 +96,7 @@ export default function GameCanvas() {
           style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }}
         />
       </div>
+      {touch && !atTitle && engineRef.current && <TouchPad engine={engineRef.current} />}
       <p id="game-controls" className="sr-only">
         A、D 移动，空格跳跃，J 射击，K 近战，L 技能，Shift 弦化或空中飘飞，E 贴墙，F 交互，Escape 暂停。
       </p>
